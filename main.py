@@ -14,8 +14,6 @@ green = (0,255,0)
 pink = (255,155,255)
 yellow = (155,232,0)
 running = True
-player = pygame.Rect(50, 175, 50, 50)
-player_speed = 5
 while running:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
