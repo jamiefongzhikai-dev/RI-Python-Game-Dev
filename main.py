@@ -1,183 +1,167 @@
-import pygame
 import random
-from enum import Enum
+import sys
 
-pygame.init()
+import pygame
 
-# Constants
-WINDOW_WIDTH = 800
-WINDOW_HEIGHT = 600
-GRID_SIZE = 20
-FPS = 60
 
-# Colors
-BLACK = (0, 0, 0)
+WIDTH, HEIGHT = 600, 600
+CELL_SIZE = 20
+GRID_WIDTH = WIDTH // CELL_SIZE
+GRID_HEIGHT = HEIGHT // CELL_SIZE
+
 WHITE = (255, 255, 255)
-GREEN = (0, 255, 0)
-RED = (255, 0, 0)
-YELLOW = (255, 255, 0)
-GRAY = (128, 128, 128)
+BLACK = (0, 0, 0)
+GREEN = (34, 197, 94)
+DARK_GREEN = (22, 163, 74)
+RED = (239, 68, 68)
+BLUE = (59, 130, 246)
+YELLOW = (250, 204, 21)
 
-# Direction enum
-class Direction(Enum):
-    UP = (0, -1)
-    DOWN = (0, 1)
-    LEFT = (-1, 0)
-    RIGHT = (1, 0)
 
-class Snake:
-    def __init__(self):
-        self.body = [(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2)]
-        self.direction = Direction.RIGHT
-        self.next_direction = Direction.RIGHT
-    
-    def update(self):
-        self.direction = self.next_direction
-        head_x, head_y = self.body[0]
-        dx, dy = self.direction.value
-        new_head = (head_x + dx * GRID_SIZE, head_y + dy * GRID_SIZE)
-        self.body.insert(0, new_head)
-        self.body.pop()
-    
-    def grow(self):
-        self.body.append(self.body[-1])
-    
-    def check_collision(self):
-        head_x, head_y = self.body[0]
-        # Wall collision
-        if head_x < 0 or head_x >= WINDOW_WIDTH or head_y < 0 or head_y >= WINDOW_HEIGHT:
-            return True
-        # Self collision
-        if self.body[0] in self.body[1:]:
-            return True
-        return False
-    
-    def draw(self, screen):
-        for segment in self.body:
-            pygame.draw.rect(screen, GREEN, (*segment, GRID_SIZE, GRID_SIZE))
-        # Head
-        pygame.draw.rect(screen, YELLOW, (self.body[0][0], self.body[0][1], GRID_SIZE, GRID_SIZE))
+def draw_grid(screen):
+    for x in range(0, WIDTH, CELL_SIZE):
+        pygame.draw.line(screen, (40, 40, 40), (x, 0), (x, HEIGHT))
+    for y in range(0, HEIGHT, CELL_SIZE):
+        pygame.draw.line(screen, (40, 40, 40), (0, y), (WIDTH, y))
 
-class Food:
-    def __init__(self):
-        self.position = self.random_position()
-    
-    def random_position(self):
-        x = random.randint(0, (WINDOW_WIDTH - GRID_SIZE) // GRID_SIZE) * GRID_SIZE
-        y = random.randint(0, (WINDOW_HEIGHT - GRID_SIZE) // GRID_SIZE) * GRID_SIZE
-        return (x, y)
-    
-    def respawn(self):
-        self.position = self.random_position()
-    
-    def draw(self, screen):
-        pygame.draw.rect(screen, RED, (*self.position, GRID_SIZE, GRID_SIZE))
 
-class Game:
-    def __init__(self):
-        self.screen = pygame.display.set_mode((WINDOW_WIDTH, WINDOW_HEIGHT))
-        pygame.display.set_caption("Snake Game")
-        self.clock = pygame.time.Clock()
-        self.font = pygame.font.Font(None, 36)
-        self.level = 1
-        self.score = 0
-        self.snake = Snake()
-        self.food = Food()
-        self.running = True
-        self.game_over = False
-    
-    def get_speed(self):
-        """Speed increases by 15% with each new level."""
-        return max(5, int(5 * (1.15 ** (self.level - 1))))
-    
-    def handle_input(self):
+def make_food(snake):
+    free_cells = [(x, y) for x in range(GRID_WIDTH) for y in range(GRID_HEIGHT) if (x, y) not in snake]
+    if not free_cells:
+        return None
+    return random.choice(free_cells)
+
+
+def draw_snake(screen, snake):
+    for index, segment in enumerate(snake):
+        x, y = segment
+        rect = pygame.Rect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+        color = GREEN if index == 0 else DARK_GREEN
+        pygame.draw.rect(screen, color, rect, border_radius=4)
+        pygame.draw.rect(screen, BLACK, rect, 1)
+
+
+def draw_food(screen, food):
+    if food is None:
+        return
+    x, y = food
+    rect = pygame.Rect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE)
+    pygame.draw.ellipse(screen, RED, rect)
+
+
+def draw_hud(screen, score, level, next_goal):
+    font = pygame.font.SysFont(None, 30)
+    score_text = font.render(f"Score: {score}", True, WHITE)
+    level_text = font.render(f"Level: {level}", True, WHITE)
+    goal_text = font.render(f"Next Level: {next_goal}", True, YELLOW)
+
+    screen.blit(score_text, (15, 10))
+    screen.blit(level_text, (190, 10))
+    screen.blit(goal_text, (360, 10))
+
+
+def game_over(screen, score):
+    font_big = pygame.font.SysFont(None, 72)
+    font_small = pygame.font.SysFont(None, 36)
+
+    overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+    overlay.fill((0, 0, 0, 160))
+    screen.blit(overlay, (0, 0))
+
+    text = font_big.render("Game Over", True, WHITE)
+    sub = font_small.render(f"Final Score: {score}", True, WHITE)
+    restart = font_small.render("Press R to restart or Q to quit", True, WHITE)
+
+    screen.blit(text, (WIDTH // 2 - text.get_width() // 2, HEIGHT // 2 - 80))
+    screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, HEIGHT // 2 + 10))
+    screen.blit(restart, (WIDTH // 2 - restart.get_width() // 2, HEIGHT // 2 + 70))
+    pygame.display.flip()
+
+    while True:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
-                self.running = False
-            elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_UP and self.snake.direction != Direction.DOWN:
-                    self.snake.next_direction = Direction.UP
-                elif event.key == pygame.K_DOWN and self.snake.direction != Direction.UP:
-                    self.snake.next_direction = Direction.DOWN
-                elif event.key == pygame.K_LEFT and self.snake.direction != Direction.RIGHT:
-                    self.snake.next_direction = Direction.LEFT
-                elif event.key == pygame.K_RIGHT and self.snake.direction != Direction.LEFT:
-                    self.snake.next_direction = Direction.RIGHT
-                elif event.key == pygame.K_SPACE and self.game_over:
-                    self.reset()
-    
-    def update(self):
-        if not self.game_over:
-            self.snake.update()
+                pygame.quit()
+                sys.exit()
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_r:
+                    return True
+                if event.key == pygame.K_q:
+                    pygame.quit()
+                    sys.exit()
 
-            # Check food collision
-            if self.snake.body[0] == self.food.position:
-                self.score += 10
-                self.snake.grow()
-                self.food.respawn()
 
-                # Level up every 50 points in the current level.
-                while self.score >= self.level * 50:
-                    self.level += 1
-                    for _ in range(2):
-                        self.snake.grow()
+def run_game():
+    pygame.init()
+    screen = pygame.display.set_mode((WIDTH, HEIGHT))
+    pygame.display.set_caption("Snake: Level Up")
+    clock = pygame.time.Clock()
 
-            # Check collision
-            if self.snake.check_collision():
-                #self.game_over = True
-    
-    def draw(self):
-        self.screen.fill(BLACK)
-        
-        # Draw grid
-        for x in range(0, WINDOW_WIDTH, GRID_SIZE):
-            pygame.draw.line(self.screen, GRAY, (x, 0), (x, WINDOW_HEIGHT), 1)
-        for y in range(0, WINDOW_HEIGHT, GRID_SIZE):
-            pygame.draw.line(self.screen, GRAY, (0, y), (WINDOW_WIDTH, y), 1)
-        
-        self.snake.draw(self.screen)
-        self.food.draw(self.screen)
-        
-        # Draw UI
-        score_text = self.font.render(f"Score: {self.score}", True, WHITE)
-        level_text = self.font.render(f"Level: {self.level}", True, WHITE)
-        self.screen.blit(score_text, (10, 10))
-        self.screen.blit(level_text, (10, 50))
-        
-        if self.game_over:
-            game_over_text = self.font.render("GAME OVER! Press SPACE to restart", True, RED)
-            text_rect = game_over_text.get_rect(center=(WINDOW_WIDTH // 2, WINDOW_HEIGHT // 2))
-            pygame.draw.rect(self.screen, BLACK, text_rect.inflate(20, 20))
-            self.screen.blit(game_over_text, text_rect)
-        
-        pygame.display.flip()
-    
-    def reset(self):
-        self.level = 1
-        self.score = 0
-        self.snake = Snake()
-        self.food = Food()
-        self.game_over = False
-    
-    def run(self):
-        frame_count = 0
+    while True:
+        snake = [(10, 15), (9, 15), (8, 15)]
+        direction = (1, 0)
+        next_direction = (1, 0)
+        score = 0
+        level = 1
+        food = make_food(snake)
+        speed = 8
 
-        while self.running:
-            self.handle_input()
+        running = True
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    pygame.quit()
+                    sys.exit()
+                if event.type == pygame.KEYDOWN:
+                    if event.key in (pygame.K_UP, pygame.K_w) and direction != (0, 1):
+                        next_direction = (0, -1)
+                    elif event.key in (pygame.K_DOWN, pygame.K_s) and direction != (0, -1):
+                        next_direction = (0, 1)
+                    elif event.key in (pygame.K_LEFT, pygame.K_a) and direction != (1, 0):
+                        next_direction = (-1, 0)
+                    elif event.key in (pygame.K_RIGHT, pygame.K_d) and direction != (-1, 0):
+                        next_direction = (1, 0)
 
-            speed = self.get_speed()
-            frame_count += 1
-            frame_step = max(1, round(FPS / speed))
+            direction = next_direction
+            head_x, head_y = snake[0]
+            move_x, move_y = direction
+            new_head = (head_x + move_x, head_y + move_y)
 
-            if frame_count >= frame_step:
-                self.update()
-                frame_count = 0
+            snake.insert(0, new_head)
 
-            self.draw()
-            self.clock.tick(FPS)
-        
-        pygame.quit()
+            if food is not None and new_head == food:
+                score += 10
+                food = make_food(snake)
+            else:
+                snake.pop()
+
+            if not (0 <= new_head[0] < GRID_WIDTH and 0 <= new_head[1] < GRID_HEIGHT):
+                running = False
+            if new_head in snake[1:]:
+                running = False
+
+            while score >= level * 50:
+                level += 1
+                speed = int(8 * (1.15 ** (level - 1)))
+                desired_length = max(3, int(3 * (1.8 ** (level - 1))))
+                while len(snake) < desired_length:
+                    snake.append(snake[-1])
+
+            screen.fill(BLACK)
+            draw_grid(screen)
+            draw_food(screen, food)
+            draw_snake(screen, snake)
+            next_goal = max(0, level * 50 - score)
+            draw_hud(screen, score, level, next_goal)
+            pygame.display.flip()
+            clock.tick(speed)
+
+            if not running:
+                if game_over(screen, score):
+                    break
+                else:
+                    pygame.quit()
+                    sys.exit()
+
 
 if __name__ == "__main__":
-    game = Game()
-    game.run()
+    run_game()
